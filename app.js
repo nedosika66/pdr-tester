@@ -126,27 +126,27 @@ c.busy=false;drawChat(id)}
 function home(){clearInterval(tick);S=null;const secs=mySecs(),all=secs.flatMap(s=>s.ids),good=all.filter(known).length,w=weak(),n=w.wrong.length+w.sim.length;
 M.innerHTML=`<div class="row"><h1 style="flex:1;margin-bottom:12px">Тестер ПДР</h1><button class="btn" id="set">Налаштування</button></div><div class="panel"><div class="row"><label for="cat">Категорія</label><select id="cat">${Object.entries(CAT).map(([k,v])=>`<option value="${k}" ${k==st.cat?'selected':''}>${v[0]}</option>`).join('')}</select><span class="mut">Засвоєно ${good} з ${all.length}</span></div>
 <div class="row" style="margin-top:14px"><button class="btn p" id="exam">Почати іспит</button><button class="btn" id="fresh">20 нових питань</button></div>
-<p class="mut" style="margin:12px 0 0">Іспит: 20 питань, 20 хвилин, не більше 2 помилок.</p></div>
+<p class="mut" style="margin:12px 0 0">Іспит: 20 питань, 20 хвилин, не більше 2 помилок. Поки читаєш пояснення, час стоїть.</p></div>
 <h2>Слабкі місця</h2><div class="panel">${n?`<p style="margin-top:0">${w.wrong.length} ${plural(w.wrong.length,'питання','питання','питань')} з помилками і ${w.sim.length} схожих на них.</p>`:'<p style="margin-top:0">Тут з’являться питання, на яких ти помиляєшся, і схожі на них.</p>'}<div class="row"><button class="btn p" id="wk" ${n?'':'disabled'}>Тренувати</button><button class="btn" id="er" ${w.wrong.length?'':'disabled'}>Тільки помилки</button><button class="btn" id="sta">Статистика</button></div></div>
 <h2>Теми</h2>${secs.map(s=>`<button class="topic" data-s="${s.n}"><span class="mut">${s.n}</span><span>${esc(nice(s.t))}</span><span class="mut">${s.ids.filter(known).length} / ${s.ids.length}</span></button>`).join('')}
 <p class="mut" style="margin-top:24px">Питання й відповіді: ГСЦ МВС, наказ від 29.10.2025 № 225. Текст ПДР: редакція від 19.11.2026.</p>`;
 $('cat').onchange=()=>{st.cat=$('cat').value;save();home()};$('exam').onclick=exam;$('wk').onclick=startWeak;$('sta').onclick=statScreen;$('set').onclick=settings;$('er').onclick=()=>start(mix(w.wrong),'Мої помилки');
 $('fresh').onclick=()=>{let u=mix(all.filter(i=>!H[i]));if(!u.length)u=mix(all);start(u.slice(0,20),'Нові питання')};
 M.querySelectorAll('.topic').forEach(b=>b.onclick=()=>{const s=DB.find(s=>s.n==b.dataset.s),f=s.ids.findIndex(i=>!known(i));start(s.ids,nice(s.t),f<0?0:f)});scrollTo(0,0)}
-function start(ids,title,i=0,from){S={ids,title,i,ans:{},exam:false,from:from||{},time:{}};view()}
+function start(ids,title,i=0,from){S={ids,title,i,ans:{},exam:false,from:from||{}};view()}
 function exam(){const c=CAT[st.cat][1],pick=(a,k)=>mix(a).slice(0,k);
-S={ids:[...pick(range(1,34),10),...pick([...range(35,36),...range(38,39)],4),...pick(range(c,c+3),4),...pick(range(37,37),2)],title:'Іспит',i:0,ans:{},time:{},from:{},exam:true,end:Date.now()+12e5};
-clearInterval(tick);tick=setInterval(()=>{if(!S||!S.exam||S.done)return clearInterval(tick);if($('t'))$('t').textContent=mmss(S.end-Date.now());if(Date.now()>=S.end)finish()},250);view()}
-function view(){const id=S.ids[S.i],q=Q[id],p=IM[id],a=S.ans[id],show=S.exam?S.done:a!==undefined;S.shown=Date.now();
+S={ids:[...pick(range(1,34),10),...pick([...range(35,36),...range(38,39)],4),...pick(range(c,c+3),4),...pick(range(37,37),2)],title:'Іспит',i:0,ans:{},from:{},exam:true,end:Date.now()+12e5,tk:Date.now()};
+clearInterval(tick);tick=setInterval(()=>{if(!S||!S.exam||S.done)return clearInterval(tick);const now=Date.now();if(S.ans[S.ids[S.i]]!==undefined)S.end+=now-S.tk;S.tk=now;if($('t'))$('t').textContent=mmss(S.end-Date.now());if(Date.now()>=S.end)finish()},250);view()}
+function view(){const id=S.ids[S.i],q=Q[id],p=IM[id],a=S.ans[id],show=S.done||a!==undefined;S.shown=Date.now();
 let idx=S.ids.map((_,i)=>i);if(S.ids.length>40){const f=Math.max(0,Math.min(S.i-10,S.ids.length-21));idx=idx.slice(f,f+21)}
 M.innerHTML=`<div class="top row"><button class="btn" id="back">${S.exam&&!S.done?'Вийти':'На головну'}</button><span class="mut">${esc(S.title)}, ${S.i+1} з ${S.ids.length}</span><span class="sp"></span>${S.exam&&!S.done?`<span class="time" id="t">${mmss(S.end-Date.now())}</span><button class="btn" id="fin">Завершити</button>`:S.done?'<button class="btn" id="res">Результат</button>':''}</div>
-<div class="nav">${idx.map(i=>{const k=S.ids[i],v=S.ans[k];let c='';if(v!==undefined)c=S.exam&&!S.done?'a':v===Q[k].a?'ok':'no';else if(S.done)c='no';return `<button data-i="${i}" aria-label="Питання ${i+1}" class="${c} ${i==S.i?'cur':''}">${i+1}</button>`}).join('')}</div>
+<div class="nav">${idx.map(i=>{const k=S.ids[i],v=S.ans[k];let c='';if(v!==undefined)c=v===Q[k].a?'ok':'no';else if(S.done)c='no';return `<button data-i="${i}" aria-label="Питання ${i+1}" class="${c} ${i==S.i?'cur':''}">${i+1}</button>`}).join('')}</div>
 <div class="panel">${p?`<img class="pic ${p[2]?'s':''}" alt="Малюнок до питання" src="img/${id}.webp" width="${p[0]}" height="${p[1]}">`:''}<p class="q">${esc(q.t)}</p>
 ${q.o.map((o,i)=>`<button class="o ${show?(i==q.a?'ok':i===a?'no':''):i===a?'sel':''}" data-o="${i}" ${show?'disabled':''}><b>${i+1}</b><span>${esc(o)}</span></button>`).join('')}
 <div class="row" style="margin-top:14px"><button class="btn" id="pr" ${S.i?'':'disabled'}>Назад</button><span class="sp" role="status">${show?(a===q.a?'<span class="tag g">Правильно</span>':`<span class="tag r">${a===undefined?'Без відповіді':'Неправильно'}. Правильна відповідь: ${q.a+1}</span>`):''}</span><button class="btn p" id="nx">${S.i<S.ids.length-1?'Далі':S.done?'Результат':'Завершити'}</button></div></div>
 ${show?chatHTML(id):''}
 <p class="mut">Розділ ${q.s.n}, питання ${id.split('-')[1]}${S.from[id]?`. Схоже на питання, де ти помилився: «${esc(Q[S.from[id]].t)}»`:''}</p>`;
-$('back').onclick=()=>{if(!S.exam||S.done||confirm('Вийти з іспиту? Результат не збережеться.'))home()};if($('fin'))$('fin').onclick=ask;if($('res'))$('res').onclick=result;
+$('back').onclick=()=>{if(!S.exam||S.done||confirm('Вийти з іспиту? Відповіді лишаться в статистиці.'))home()};if($('fin'))$('fin').onclick=ask;if($('res'))$('res').onclick=result;
 M.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>go(+b.dataset.i));M.querySelectorAll('.o').forEach(b=>b.onclick=()=>answer(+b.dataset.o));
 const cur=M.querySelector('.nav .cur');if(cur)cur.parentNode.scrollLeft=cur.offsetLeft-cur.parentNode.offsetLeft-120;
 $('pr').onclick=()=>go(S.i-1);$('nx').onclick=next;if(show)bindChat(id);const nx=S.ids[S.i+1];if(nx&&IM[nx])new Image().src='img/'+nx+'.webp'}
@@ -154,9 +154,8 @@ function go(i){if(i>=0&&i<S.ids.length){S.i=i;view();scrollTo(0,0)}}
 function ask(){const l=S.ids.length-Object.keys(S.ans).length;if(!l||confirm('Без відповіді: '+l+'. Завершити іспит?'))finish()}
 function next(){if(S.i<S.ids.length-1)go(S.i+1);else if(S.done)result();else if(S.exam)ask();else finish()}
 function answer(i){const id=S.ids[S.i],q=Q[id],sec=Math.max(1,(Date.now()-S.shown)/1000);if(S.done||i>=q.o.length)return;
-if(!S.exam){if(S.ans[id]!==undefined)return;S.ans[id]=i;record(id,i,sec);const y=scrollY;view();scrollTo(0,y)}
-else{S.ans[id]=i;S.time[id]=sec;const n=S.ids.findIndex((k,j)=>j>S.i&&S.ans[k]===undefined);n>=0?go(n):view()}}
-function finish(){clearInterval(tick);if(S.exam){S.used=12e5-Math.max(0,S.end-Date.now());for(const k of S.ids)if(S.ans[k]!==undefined)record(k,S.ans[k],S.time[k])}S.done=true;result()}
+if(S.ans[id]!==undefined)return;S.ans[id]=i;record(id,i,sec);const y=scrollY;view();scrollTo(0,y)}
+function finish(){clearInterval(tick);if(S.exam)S.used=12e5-Math.max(0,S.end-Date.now());S.done=true;result()}
 function result(){const done=S.exam?S.ids:S.ids.filter(k=>S.ans[k]!==undefined),bad=done.filter(k=>S.ans[k]!==Q[k].a),ok=done.length-bad.length;
 M.innerHTML=`<div class="panel"><h1>${S.exam?(bad.length<=2?'<span class="g">Іспит складено</span>':'<span class="r">Іспит не складено</span>'):esc(S.title)}</h1><p>Правильно ${ok} з ${done.length}${S.exam?`, час ${mmss(S.used)}`:''}.</p><div class="row">${S.exam?'<button class="btn p" id="ag">Новий іспит</button>':''}<button class="btn" id="hm">На головну</button><button class="btn" id="sta">Статистика</button></div></div>
 ${bad.length?`<h2>Помилки</h2>${bad.map(k=>`<button class="topic" data-k="${k}"><span class="mut">${S.ids.indexOf(k)+1}</span><span>${esc(Q[k].t)}</span><span></span></button>`).join('')}`:''}`;
