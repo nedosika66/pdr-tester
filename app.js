@@ -8,14 +8,14 @@ const CH={};
 
 /* ---------- збереження ---------- */
 // log: [id питання, обраний варіант, секунди, час у секундах]
-let st={cat:'B',log:[]};
+let st={cat:'B',log:[],reset:0};
 const read=(k,d)=>{try{return localStorage.getItem(k)||d}catch(e){return d}},write=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
-try{const x=JSON.parse(read('pdr2','{}'));if(CAT[x.cat])st.cat=x.cat;if(Array.isArray(x.log))st.log=x.log}catch(e){}
+try{const x=JSON.parse(read('pdr2','{}'));if(CAT[x.cat])st.cat=x.cat;if(Array.isArray(x.log))st.log=x.log;st.reset=+x.reset||0}catch(e){}
 const save=()=>write('pdr2',JSON.stringify(st));
 const okEntry=e=>Array.isArray(e)&&Q[e[0]]&&[1,2,3].every(i=>typeof e[i]=='number');
 function rebuild(){H={};for(const e of st.log)count(e)}
 function count(e){const q=Q[e[0]],h=H[e[0]]||(H[e[0]]={ok:0,bad:0,streak:0,last:0,pick:-1});if(e[1]===q.a){h.ok++;h.streak++}else{h.bad++;h.streak=0;h.last=e[3];h.pick=e[1]}}
-function record(id,pick,sec){const e=[id,pick,Math.round(sec),Math.floor(Date.now()/1000)];st.log.push(e);if(st.log.length>6000)st.log=st.log.slice(-6000);count(e);save();WEAK=null}
+function record(id,pick,sec){const e=[id,pick,Math.round(sec),Math.floor(Date.now()/1000)];st.log.push(e);if(st.log.length>6000)st.log=st.log.slice(-6000);count(e);save();WEAK=null;queueSync()}
 
 /* ---------- дрібниці ---------- */
 const num=s=>parseFloat(s.n),range=(a,b)=>DB.filter(s=>num(s)>=a&&num(s)<b+1).flatMap(s=>s.ids);
@@ -184,16 +184,44 @@ catch(e){if(e.key)REV.needKey=REV.badKey=true;else REV.err=e.message}REV.busy=fa
 /* ---------- налаштування ---------- */
 function settings(){M.innerHTML=`<div class="top row"><button class="btn" id="back">На головну</button></div><h1>Налаштування</h1>
 <h2>Gemini</h2><div class="panel">${key?`<p style="margin-top:0">Ключ збережено в цьому браузері.</p><button class="btn" id="kd">Забрати ключ</button>`:keyForm()}<div class="row" style="margin-top:14px"><label for="md">Модель</label><select id="md">${MODELS.map(([i,n])=>`<option value="${i}" ${i==model?'selected':''}>${n}</option>`).join('')}</select></div><p class="mut" style="margin-bottom:0">Якщо в моделі скінчився ліміт, запит іде до наступної зі списку.</p></div>
-<h2>Перенести прогрес</h2><div class="panel"><p style="margin-top:0">Прогрес зберігається окремо на кожному пристрої. Скопіюй код тут і встав його на іншому: відповіді об’єднаються.</p><div class="row"><button class="btn" id="cp">Скопіювати код</button></div><form class="ask" id="im"><input class="in" id="iv" autocomplete="off" aria-label="Код прогресу" placeholder="Встав код"><button class="btn">Додати</button></form><p class="mut" id="is" role="status"></p></div>
+<h2>Спільний прогрес</h2><div class="panel" id="sy"></div>
 <h2>Скинути</h2><button class="btn" id="rs">Стерти весь прогрес</button>`;
 $('back').onclick=home;bindKey(settings);if($('kd'))$('kd').onclick=()=>{key='';try{localStorage.removeItem('pdrkey')}catch(e){}settings()};$('md').onchange=()=>{model=$('md').value;write('pdrmodel',model)};
-$('cp').onclick=async()=>{const c=await pack();try{await navigator.clipboard.writeText(c);$('is').textContent='Код скопійовано.'}catch(e){$('iv').value=c;$('iv').select();$('is').textContent='Скопіюй код із поля вручну.'}};
-$('im').onsubmit=async e=>{e.preventDefault();try{const n=await unpack($('iv').value.trim());$('is').textContent=n?`Додано відповідей: ${n}.`:'Усі ці відповіді тут уже є.';$('iv').value=''}catch(e){$('is').textContent='Код не підходить. Скопіюй його ще раз повністю.'}};
-$('rs').onclick=()=>{if(confirm('Стерти весь прогрес і статистику на цьому пристрої?')){st.log=[];rebuild();WEAK=null;save();home()}};scrollTo(0,0)}
+drawSync();
+$('rs').onclick=()=>{if(confirm(gh.t?'Стерти весь прогрес і статистику на всіх пристроях?':'Стерти весь прогрес і статистику?')){st.log=[];st.reset=Math.floor(Date.now()/1000);queueSync(0);rebuild();WEAK=null;save();home()}};scrollTo(0,0)}
 async function pipe(data,T){return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(T)).arrayBuffer())}
 async function pack(){const b=await pipe(JSON.stringify(st.log),new CompressionStream('gzip'));let s='';for(const x of b)s+=String.fromCharCode(x);return 'PDR1.'+btoa(s)}
-async function unpack(c){if(!c.startsWith('PDR1.'))throw 0;const b=Uint8Array.from(atob(c.slice(5)),x=>x.charCodeAt(0)),a=JSON.parse(new TextDecoder().decode(await pipe(b,new DecompressionStream('gzip')))).filter(okEntry).map(e=>e.slice(0,4)),have=new Set(st.log.map(e=>e[0]+'|'+e[3])),add=a.filter(e=>!have.has(e[0]+'|'+e[3]));
-st.log=[...st.log,...add].sort((x,y)=>x[3]-y[3]).slice(-6000);rebuild();WEAK=null;save();return add.length}
+async function unpack(c){if(!c.startsWith('PDR1.'))throw Error('format');const b=Uint8Array.from(atob(c.slice(5)),x=>x.charCodeAt(0));return JSON.parse(new TextDecoder().decode(await pipe(b,new DecompressionStream('gzip')))).filter(okEntry).map(e=>e.slice(0,4))}
+
+/* ---------- спільний прогрес: прихований gist у GitHub користувача ---------- */
+const FILE='pdr-tester-progress.json',GH='https://api.github.com/gists';
+let gh={t:read('pdrgh',''),id:read('pdrgist',''),busy:null,again:false,timer:0,msg:'',bad:false};
+async function ghf(url,o={}){let r;try{r=await fetch(url,{...o,cache:'no-store',headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+gh.t}})}catch(e){throw Error('Немає зв’язку. Прогрес збережено тут, синхронізую пізніше.')}
+if(r.status==401){gh.bad=true;throw Error('GitHub не прийняв код доступу. Можливо, він закінчився: створи новий.')}
+if(!r.ok)throw Object.assign(Error(r.status==403||r.status==404?'GitHub не дає доступу до прогресу. Перевір, чи в коду доступу є дозвіл gist.':'GitHub зараз не відповідає. Спробую пізніше.'),{status:r.status});return r.json()}
+const key3=e=>e[0]+'|'+e[3];
+function merge(log,reset){st.reset=Math.max(st.reset||0,reset||0);const m=new Map();for(const e of [...st.log,...log])if(e[3]>st.reset)m.set(key3(e),e);st.log=[...m.values()].sort((a,b)=>a[3]-b[3]||(a[0]<b[0]?-1:1)).slice(-6000)}
+async function doSync(){
+if(!gh.id){const found=[];for(let p=1;p<11;p++){const l=await ghf(`${GH}?per_page=100&page=${p}`);found.push(...l.filter(g=>g.files[FILE]));if(l.length<100)break}
+if(found.length)gh.id=found.sort((a,b)=>a.created_at<b.created_at?-1:1)[0].id;
+else gh.id=(await ghf(GH,{method:'POST',body:JSON.stringify({description:'Прогрес тестера ПДР',public:false,files:{[FILE]:{content:JSON.stringify({v:1,reset:st.reset||0,log:await pack()})}}})})).id;write('pdrgist',gh.id)}
+let g;try{g=await ghf(GH+'/'+gh.id)}catch(e){if(e.status==404){gh.id='';write('pdrgist','')}throw e}
+const f=g.files[FILE];let rl=[],rr=0;if(f){const d=JSON.parse(f.truncated?await(await fetch(f.raw_url)).text():f.content);rr=+d.reset||0;rl=await unpack(d.log)}
+const before=st.log.length+'|'+(st.reset||0)+'|'+(st.log.length?key3(st.log.at(-1)):'');merge(rl,rr);
+const after=st.log.length+'|'+st.reset+'|'+(st.log.length?key3(st.log.at(-1)):'');if(before!=after){rebuild();WEAK=null;save();if($('wk'))home()}
+const have=new Set(rl.map(key3));if(!f||st.reset!=rr||st.log.length!=rl.length||st.log.some(e=>!have.has(key3(e))))await ghf(GH+'/'+gh.id,{method:'PATCH',body:JSON.stringify({files:{[FILE]:{content:JSON.stringify({v:1,reset:st.reset||0,log:await pack()})}}})})}
+function sync(){if(!gh.t)return Promise.resolve();if(gh.busy){gh.again=true;return gh.busy}clearTimeout(gh.timer);
+return gh.busy=(async()=>{try{do{gh.again=false;await doSync()}while(gh.again);gh.bad=false;gh.msg='Синхронізовано о '+new Date().toLocaleTimeString('uk',{hour:'2-digit',minute:'2-digit'})+'.'}catch(e){gh.msg=e.message==='format'||e instanceof SyntaxError?'Файл прогресу в GitHub пошкоджено.':e.message}finally{gh.busy=null;if($('sm'))$('sm').textContent=gh.msg}})()}
+function queueSync(ms=3000){if(!gh.t)return;clearTimeout(gh.timer);gh.timer=setTimeout(sync,ms)}
+addEventListener('visibilitychange',()=>{if(DB)sync()});addEventListener('online',()=>{if(DB)sync()});
+function drawSync(){const el=$('sy');if(!el)return;
+if(!gh.t){el.innerHTML=`<p style="margin-top:0">Зараз прогрес зберігається тільки на цьому пристрої. Щоб він був один на всіх, підключи GitHub: <a href="https://github.com/settings/tokens/new?scopes=gist&description=pdr-tester" target="_blank" rel="noopener">створи код доступу</a> (дозвіл gist уже вибрано) і встав його сюди.</p><form class="ask" id="gf"><input class="in" id="gv" type="password" autocomplete="off" aria-label="Код доступу GitHub" placeholder="Код доступу GitHub"><button class="btn p">Підключити</button></form><p class="mut" id="sm" role="status">${esc(gh.msg)}</p>`;
+$('gf').onsubmit=async e=>{e.preventDefault();const v=$('gv').value.trim();if(!v)return;$('sm').textContent='Підключаю…';gh.t=v;gh.id='';gh.bad=false;await sync();if(!gh.id){gh.t='';return}write('pdrgh',v);drawSync()};return}
+el.innerHTML=`<p style="margin-top:0">Прогрес спільний для всіх підключених пристроїв.</p><p class="mut" id="sm" role="status">${esc(gh.msg||'Синхронізую…')}</p><div class="row"><button class="btn p" id="qb">Підключити телефон</button><button class="btn" id="sn">Синхронізувати</button><button class="btn" id="gx">Відключити</button></div><div id="qr"></div>`;
+$('sn').onclick=()=>{$('sm').textContent='Синхронізую…';sync()};$('gx').onclick=()=>{gh.t=gh.id=gh.msg='';clearTimeout(gh.timer);try{localStorage.removeItem('pdrgh');localStorage.removeItem('pdrgist')}catch(e){}drawSync()};
+$('qb').onclick=()=>{const q=qrcode(0,'L');q.addData(location.origin+location.pathname+'#c='+btoa(JSON.stringify({t:gh.t,k:key})).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''));q.make();$('qr').innerHTML=`<p>Наведи камеру телефона й відкрий посилання. Нікому не показуй цей код: у ньому доступ до твого прогресу${key?' і ключ Gemini':''}.</p><img alt="QR-код для підключення телефона" style="width:min(100%,300px);image-rendering:pixelated;background:#fff;border-radius:8px" src="${q.createDataURL(6,24)}">`}}
+function fromLink(){const m=location.hash.match(/^#c=([\w-]+)$/);if(!m)return;history.replaceState(null,'',location.pathname);let d;try{d=JSON.parse(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')))}catch(e){return}
+if(typeof d.t!='string'||!d.t||!confirm('Підключити цей пристрій до спільного прогресу?'))return;gh.t=d.t;gh.id='';write('pdrgh',d.t);write('pdrgist','');if(typeof d.k=='string'&&d.k){key=d.k;write('pdrkey',key)}}
 
 addEventListener('keydown',e=>{if(!S||e.ctrlKey||e.metaKey||e.altKey||!document.querySelector('.q')||/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))return;if(/^[1-5]$/.test(e.key))answer(e.key-1);else if(e.key=='ArrowRight'||e.key=='Enter'&&document.activeElement.tagName!='BUTTON')next();else if(e.key=='ArrowLeft')go(S.i-1)});
-(async()=>{try{const [d,r]=await Promise.all(['questions.json','rules.json'].map(async f=>{const x=await fetch(f);if(!x.ok)throw 0;return x.json()}));DB=d.s;IM=d.im;RULES=r;for(const s of DB)s.ids=s.q.map((q,i)=>{const id=s.n+'-'+(i+1);Q[id]={id,t:q[0],o:q[1],a:q[2],s};return id});st.log=st.log.filter(okEntry);rebuild()}catch(e){M.innerHTML='<p>Не вдалося завантажити питання. Онови сторінку.</p>';return}home()})();
+(async()=>{try{const [d,r]=await Promise.all(['questions.json','rules.json'].map(async f=>{const x=await fetch(f);if(!x.ok)throw 0;return x.json()}));DB=d.s;IM=d.im;RULES=r;for(const s of DB)s.ids=s.q.map((q,i)=>{const id=s.n+'-'+(i+1);Q[id]={id,t:q[0],o:q[1],a:q[2],s};return id});st.log=st.log.filter(okEntry);rebuild()}catch(e){M.innerHTML='<p>Не вдалося завантажити питання. Онови сторінку.</p>';return}fromLink();home();sync()})();
